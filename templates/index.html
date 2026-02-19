@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Log Analyzer</title>
+    <!-- Markdown Parser -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <style>
+        :root { --primary: #2563eb; --bg: #f3f4f6; --card: #ffffff; --text: #1f2937; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
+        .container { max-width: 1000px; margin: 0 auto; }
+        header { text-align: center; margin-bottom: 30px; }
+        h1 { margin: 0; color: #111827; }
+        p { color: #6b7280; }
+        
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
+        
+        .card { background: var(--card); border-radius: 8px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); padding: 20px; display: flex; flex-direction: column; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; border-bottom: 1px solid #eee; padding-bottom: 10px; }
+        .card-title { font-weight: 600; font-size: 1.1em; }
+        
+        textarea { width: 100%; height: 300px; padding: 10px; border: 1px solid #d1d5db; border-radius: 6px; font-family: 'Courier New', monospace; font-size: 0.9em; resize: vertical; box-sizing: border-box; }
+        textarea:focus { outline: 2px solid var(--primary); border-color: transparent; }
+        
+        .btn { background: var(--primary); color: white; border: none; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: 500; transition: 0.2s; }
+        .btn:hover { background: #1d4ed8; }
+        .btn-secondary { background: #e5e7eb; color: #374151; }
+        .btn-secondary:hover { background: #d1d5db; }
+        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        
+        .actions { margin-top: 15px; display: flex; gap: 10px; }
+        
+        /* Output Styles */
+        .result-box { display: none; }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.8em; font-weight: bold; text-transform: uppercase; }
+        .badge-Critical { background: #fee2e2; color: #991b1b; }
+        .badge-High { background: #ffedd5; color: #9a3412; }
+        .badge-Medium { background: #fef9c3; color: #854d0e; }
+        .badge-Low { background: #d1fae5; color: #065f46; }
+        
+        .field { margin-bottom: 20px; }
+        .field-label { font-size: 0.85em; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 5px; display: block; }
+        .field-content { background: #f9fafb; padding: 15px; border-radius: 6px; border: 1px solid #e5e7eb; }
+        
+        /* Markdown Styles within Result */
+        .markdown-body pre { background: #1f2937; color: #f3f4f6; padding: 10px; border-radius: 4px; overflow-x: auto; }
+        .markdown-body code { font-family: 'Courier New', monospace; }
+        
+        .loading { text-align: center; padding: 20px; color: #6b7280; display: none; }
+        .error-msg { background: #fee2e2; color: #991b1b; padding: 10px; border-radius: 6px; margin-top: 10px; display: none; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header>
+        <h1>🔍 AI Log Analyzer</h1>
+        <p>Paste your stack trace or server logs. Get instant root cause analysis.</p>
+    </header>
+
+    <div class="grid">
+        <!-- Input Section -->
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">Input Log</span>
+                <button class="btn btn-secondary" onclick="loadSample()" style="font-size:0.8em; padding: 5px 10px;">Load Sample</button>
+            </div>
+            <textarea id="logInput" placeholder="Paste error logs here..."></textarea>
+            <div class="actions">
+                <button class="btn" onclick="analyzeLog()" id="analyzeBtn">Analyze Log</button>
+                <button class="btn btn-secondary" onclick="clearAll()">Clear</button>
+            </div>
+            <div class="error-msg" id="errorMsg"></div>
+        </div>
+
+        <!-- Output Section -->
+        <div class="card">
+            <div class="card-header">
+                <span class="card-title">Analysis Result</span>
+                <span id="severityBadge" class="badge"></span>
+            </div>
+            
+            <div class="loading" id="loading">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="animation: spin 1s linear infinite; vertical-align: middle;"><path d="M21 12a9 9 0 1 1-6.219-8.56"></path></svg>
+                Analyzing log patterns...
+            </div>
+
+            <div class="result-box" id="resultBox">
+                <div class="field">
+                    <span class="field-label">Error Type</span>
+                    <div class="field-content" id="outErrorType" style="font-weight:bold;"></div>
+                </div>
+                <div class="field">
+                    <span class="field-label">Root Cause</span>
+                    <div class="field-content" id="outExplanation"></div>
+                </div>
+                <div class="field">
+                    <span class="field-label">Recommended Fix</span>
+                    <div class="field-content markdown-body" id="outSolution"></div>
+                </div>
+                <div class="field">
+                    <span class="field-label">AI Confidence</span>
+                    <div class="field-content" id="outConfidence"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>@keyframes spin { 100% { transform: rotate(360deg); } }</style>
+
+<script>
+    async function analyzeLog() {
+        const logText = document.getElementById('logInput').value;
+        const btn = document.getElementById('analyzeBtn');
+        const loading = document.getElementById('loading');
+        const resultBox = document.getElementById('resultBox');
+        const errorMsg = document.getElementById('errorMsg');
+
+        if (!logText.trim()) {
+            showError("Please paste a log snippet first.");
+            return;
+        }
+
+        // Reset UI
+        errorMsg.style.display = 'none';
+        resultBox.style.display = 'none';
+        loading.style.display = 'block';
+        btn.disabled = true;
+
+        try {
+            const res = await fetch('/analyze', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ log: logText })
+            });
+
+            const data = await res.json();
+
+            if (data.status === 'success') {
+                renderResult(data.data);
+            } else {
+                showError(data.message || "Analysis failed.");
+                if(data.raw) console.log("Raw AI Response:", data.raw);
+            }
+        } catch (err) {
+            showError("Network error: " + err.message);
+        } finally {
+            loading.style.display = 'none';
+            btn.disabled = false;
+        }
+    }
+
+    function renderResult(data) {
+        document.getElementById('outErrorType').textContent = data.error_type || "Unknown";
+        document.getElementById('outExplanation').textContent = data.explanation || "No explanation provided.";
+        document.getElementById('outConfidence').textContent = data.confidence || "Unknown";
+        
+        // Render Markdown for solution
+        document.getElementById('outSolution').innerHTML = marked.parse(data.solution || "No solution provided.");
+        
+        // Set Severity Badge
+        const badge = document.getElementById('severityBadge');
+        badge.textContent = data.severity || "Unknown";
+        badge.className = "badge badge-" + data.severity;
+        
+        document.getElementById('resultBox').style.display = 'block';
+    }
+
+    function showError(msg) {
+        const el = document.getElementById('errorMsg');
+        el.textContent = "❌ " + msg;
+        el.style.display = 'block';
+    }
+
+    function clearAll() {
+        document.getElementById('logInput').value = '';
+        document.getElementById('resultBox').style.display = 'none';
+        document.getElementById('errorMsg').style.display = 'none';
+        document.getElementById('severityBadge').className = 'badge';
+        document.getElementById('severityBadge').textContent = '';
+    }
+
+    function loadSample() {
+        const sample = `Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because "input" is null
+        at com.example.processor.DataValidator.validate(DataValidator.java:42)
+        at com.example.processor.Main.process(Main.java:15)
+        at com.example.processor.Main.main(Main.java:8)
+        
+        Caused by: java.lang.IllegalArgumentException: Configuration file not found at /etc/app/config.yml
+        at com.example.config.Loader.load(Loader.java:30)`;
+        document.getElementById('logInput').value = sample;
+    }
+</script>
+
+</body>
+</html>
